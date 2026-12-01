@@ -998,10 +998,11 @@ function toggleDone(id){
   if(isDone(t)){
     // Reabrir desfaz a próxima repetição que o check criou, se ela ainda não foi concluída
     const nx=t.next_id&&Store.get(t.next_id);if(nx&&!isDone(nx))Store.remove(nx.id);
-    update(id,{status:'pendente',completed_at:null,next_id:null},{detail:ui.sel===id});if(nx)renderAll();return}
+    update(id,{status:'pendente',completed_at:null,next_id:null},{detail:ui.sel===id});pjReabrir(t.project);if(nx)renderAll();return}
   lastDone={id,prev:{status:t.status,completed_at:t.completed_at,spent_minutes:t.spent_minutes,next_id:t.next_id||null},spawned:null};
   update(id,{status:'concluida',completed_at:new Date().toISOString()},{detail:ui.sel===id});
   askSpent(Store.get(id));
+  setTimeout(()=>pjAutoFechar(t.project),0);
   if(t.repeat&&!(t.next_id&&Store.get(t.next_id))){
     // A próxima vem depois de hoje: concluir uma repetição atrasada não cria outra já atrasada
     const base=t.planned_date||t.deadline||today();
@@ -1626,7 +1627,7 @@ function pjRing(n,pct,size,col){ui.pjPct=ui.pjPct||{};const de=ui.pjPct[n]==null
 function pjAnimar(){requestAnimationFrame(()=>requestAnimationFrame(()=>{document.querySelectorAll('.pjring .fg').forEach(e=>e.style.strokeDashoffset=e.dataset.off);document.querySelectorAll('.pjwd i').forEach(e=>e.style.height=e.dataset.h)}))}
 function renderProjetos(main,banner){
   main.dataset.view='projetos';
-  const L=pjAtivos(),cs=L.map(pjCalc),areas=Ctx.data.projects.filter(n=>!L.includes(n));
+  const L=pjAtivos(),cs=L.map(pjCalc),areas=Ctx.data.projects.filter(n=>!L.includes(n)&&!(pjInfo(n)&&pjInfo(n).concluido)),concl=Ctx.data.projects.filter(n=>pjInfo(n)&&pjInfo(n).concluido).sort((a,b)=>pjInfo(b).concluido.localeCompare(pjInfo(a).concluido));
   const sum=k=>cs.reduce((a,c)=>a+c[k].length,0);
   const ws=startOfWeek(new Date()),td=today(),dias=[0,1,2,3,4].map(k=>iso(addDays(ws,k)));
   const feitas=Store.all().filter(t=>isDone(t)&&t.completed_at).map(t=>iso(new Date(t.completed_at))).filter(d=>d>=dias[0]);
@@ -1648,6 +1649,7 @@ function renderProjetos(main,banner){
       <div class="pjchips"><div class="pjch g"><b>${c.done.length}<small>/${c.all.length}</small></b><span>feitas</span></div><div class="pjch ${c.p1.length?'r':''}"><b>${c.p1.length}</b><span>P1</span></div><div class="pjch ${c.late.length?'r':''}"><b>${c.late.length}</b><span>atrasadas</span></div></div>
       ${nx?`<div class="pjnextb ${c.lateF(nx)?'late':''}"><div><div class="l">${c.lateF(nx)?'Destravar':'Próximo passo'}</div><div class="t">${esc(nx.title)}</div></div><span class="go">→</span></div>`:'<div class="pjnextb"><div><div class="l">🎉 Tudo em dia</div><div class="t">Nenhuma demanda aberta</div></div></div>'}
     </div>`}).join('')}<div class="pjnovo" data-act="pjNovo" role="button" tabindex="0">+ Novo projeto</div></div>
+  ${concl.length?`<div class="pjareas">🏆 Concluídos: ${concl.map(n=>`<button class="chip" data-act="pjAbrir" data-i="${Ctx.data.projects.indexOf(n)}">${esc(n)} · ${fmtDay(pjInfo(n).concluido).toLowerCase()}</button>`).join('')}</div>`:''}
   ${areas.length?`<div class="pjareas">Áreas, que continuam como hoje: ${areas.map(n=>`<button class="chip" data-view-go="proj:${esc(n)}">${esc(n)} · ${Store.all().filter(t=>t.project===n&&!isDone(t)).length}</button>`).join('')}</div>`:''}</div>`;
   pjAnimar();
 }
@@ -1671,6 +1673,12 @@ function renderProjeto(main,banner,i){
     ${sec('Feito 🏆',feito,'a primeira vitória está a um clique',c.done.length>feito.length?`<button class="btn" style="margin-top:8px" data-act="pjMaisFeito">Ver todas (${c.done.length})</button>`:'')}</div></div>`;
   pjAnimar();
 }
+// Projeto com todas as demandas concluídas (inclusive as delegadas) é encerrado sozinho
+function pjAutoFechar(n){const info=n&&pjInfo(n);if(!info||info.ativo===false)return;
+  const all=Store.all().filter(t=>t.project===n);if(!all.length||all.some(t=>!isDone(t)))return;
+  info.ativo=false;info.concluido=today();Ctx.save();if(ui.view.startsWith('pj:')){ui.view='projetos';saveUi()}renderAll();
+  toast(`🎉 Projeto concluído e encerrado: ${n}`,'Desfazer',()=>{info.ativo=true;delete info.concluido;Ctx.save();renderAll()})}
+function pjReabrir(n){const info=n&&pjInfo(n);if(!info||!info.concluido)return;info.ativo=true;delete info.concluido;Ctx.save();renderAll()}
 // Comemoração ao concluir pela tela de projeto: confete + aviso com o novo %
 function pjCelebrar(id){const t=Store.get(id);if(!t||!isDone(t)||!t.project||!pjInfo(t.project))return;
   const c=pjCalc(t.project);let el=document.querySelector('.pjcel');if(!el){el=document.createElement('div');el.className='pjcel';document.body.appendChild(el)}
